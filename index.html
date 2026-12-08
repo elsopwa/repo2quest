@@ -1,0 +1,1991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Turn a public GitHub repository into a contributor reading quest. Heuristic missions and quiz from the GitHub API. Grok prompt export only.">
+  <title>Repo2Quest</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23146c43'/%3E%3Cpath d='M3.5 8.2h9M8 3.8v8.4' stroke='white' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #f4f3ef;
+      --card: #fffcf7;
+      --ink: #1b2420;
+      --muted: #3e4a44;
+      --line: #e2e0d8;
+      --accent: #146c43;
+      --accent-dark: #0e5535;
+      --good-bg: #e7f4ec;
+      --bad: #8d2f2f;
+      --bad-bg: #fdecec;
+      --bad-line: #e4b4b4;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { overflow-x: clip; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg);
+      font: 16px/1.5 ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      border-top: 4px solid var(--accent);
+    }
+
+    .wrap {
+      width: min(760px, 100%);
+      margin: 0 auto;
+      padding: 28px 16px 48px;
+    }
+
+    header h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.55rem, 2.6vw, 2.05rem);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 1.2rem;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+    }
+
+    p { margin: 0; }
+
+    a { color: var(--accent-dark); }
+
+    .mark {
+      margin: 0 0 8px;
+      color: var(--accent);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .lede { max-width: 62ch; color: var(--muted); }
+
+    form { margin-top: 22px; }
+
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-weight: 650;
+    }
+
+    .search {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    input[type="text"] {
+      flex: 1 1 auto;
+      min-width: 0;
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 12px;
+      border: 1px solid #c9cfc8;
+      border-radius: 10px;
+      background: #fff;
+      color: var(--ink);
+    }
+
+    ::placeholder { color: #5c675f; }
+
+    button, input, code { font: inherit; }
+
+    code {
+      font-family: ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
+      font-size: 0.92em;
+    }
+
+    button { cursor: pointer; }
+
+    button:disabled { cursor: not-allowed; }
+
+    .primary {
+      flex: 0 0 auto;
+      min-height: 44px;
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .primary:hover:enabled { background: var(--accent-dark); }
+
+    .primary:focus-visible,
+    .examples button.is-current:focus-visible {
+      outline-color: #1b2420;
+    }
+
+    .primary:disabled { opacity: 0.6; }
+
+    .examples-label {
+      margin: 14px 0 8px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .examples button {
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1px solid #cfd4cc;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--ink);
+    }
+
+    .examples button:hover:enabled { border-color: var(--accent); color: var(--accent-dark); }
+
+    .examples button.is-current {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .examples button:disabled { opacity: 0.6; }
+
+    .examples button.is-current:disabled { opacity: 1; }
+
+    .fineprint, footer p {
+      margin-top: 14px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+    }
+
+    .status {
+      min-height: 1.5em;
+      margin-top: 14px;
+      color: var(--muted);
+    }
+
+    .status:empty { min-height: 0; margin-top: 0; }
+
+    .stage { margin-top: 16px; }
+
+    .error {
+      padding: 12px 14px;
+      border: 1px solid var(--bad-line);
+      border-radius: 12px;
+      background: var(--bad-bg);
+      color: #6d2424;
+    }
+
+    .error-title { margin-bottom: 4px; font-weight: 700; }
+
+    .loading-bar { margin-top: 12px; }
+
+    .loading-bar span {
+      width: 35%;
+      background: var(--accent);
+      animation: loading-slide 1.1s ease-in-out infinite;
+    }
+
+    .steps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .steps li {
+      padding: 4px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .steps li[data-state="active"] {
+      border-color: var(--accent);
+      color: var(--accent-dark);
+      font-weight: 700;
+    }
+
+    .steps li[data-state="done"] {
+      border-color: transparent;
+      background: var(--good-bg);
+      color: var(--accent-dark);
+    }
+
+    .steps li[data-state="failed"] {
+      border-color: transparent;
+      background: var(--bad-bg);
+      color: var(--bad);
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .badge {
+      margin: 0;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #e7f0ea;
+      color: var(--accent-dark);
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+
+    .group-label {
+      margin: 16px 0 0;
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .results {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-top: 18px;
+      min-width: 0;
+    }
+
+    [hidden] { display: none !important; }
+
+    .panel {
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--card);
+    }
+
+    .kicker {
+      margin-bottom: 4px;
+      color: var(--accent);
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .note {
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .summary-head, .prompt-row, .arch-row, .legend li {
+      display: flex;
+      gap: 8px 12px;
+    }
+
+    .summary-head, .prompt-row {
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-top: 8px;
+    }
+
+    .desc { margin-top: 10px; }
+
+    .callout {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: #eef5f1;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      margin-top: 14px;
+    }
+
+    .stat {
+      min-width: 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: #f3f5f2;
+    }
+
+    .stat span {
+      display: block;
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+
+    .stat strong { font-weight: 700; }
+
+    .topics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+    }
+
+    .topics span {
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #eef2ea;
+      font-size: 0.85rem;
+    }
+
+    .bar {
+      display: flex;
+      height: 14px;
+      margin-top: 12px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #e3e6e1;
+    }
+
+    .bar span { display: block; height: 100%; }
+
+    .legend {
+      margin: 10px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .legend li { align-items: flex-start; padding: 3px 0; }
+
+    .swatch {
+      width: 0.8rem;
+      height: 0.8rem;
+      margin-top: 0.35rem;
+      border-radius: 2px;
+      flex: 0 0 auto;
+    }
+
+    .arch-row {
+      justify-content: space-between;
+      align-items: flex-start;
+      padding: 12px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .arch-main { min-width: 0; }
+
+    .arch-name { font-weight: 700; }
+
+    .arch-role, .samples, .arch-meta { color: var(--muted); }
+
+    .arch-meta { flex: 0 0 auto; }
+
+    .totals { margin-top: 10px; }
+
+    .missions {
+      margin: 12px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .missions li {
+      display: grid;
+      grid-template-columns: 2rem minmax(0, 1fr);
+      gap: 8px;
+      padding: 12px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .num { color: var(--accent); font-weight: 800; }
+
+    .mission-title { font-weight: 700; }
+
+    .mission-detail { margin-top: 2px; color: var(--muted); }
+
+    .score { margin-top: 8px; font-weight: 700; }
+
+    .qcard { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
+
+    .q { font-weight: 700; }
+
+    .choices {
+      display: grid;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .choices button {
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1px solid #d5d8d2;
+      border-radius: 10px;
+      background: #fff;
+      color: var(--ink);
+      text-align: left;
+    }
+
+    .choices button:hover:enabled { border-color: var(--accent); }
+
+    .choices button:disabled { opacity: 1; cursor: default; }
+
+    .choices button.right {
+      border-color: var(--accent);
+      background: var(--good-bg);
+    }
+
+    .choices button.wrong {
+      border-color: var(--bad);
+      background: var(--bad-bg);
+    }
+
+    .feedback { min-height: 1.5em; margin-top: 8px; font-weight: 700; }
+
+    .feedback.good { color: var(--accent-dark); }
+
+    .feedback.bad { color: var(--bad); }
+
+    .prompt {
+      margin: 10px 0 0;
+      padding: 12px;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      border-radius: 10px;
+      background: #f3f5f2;
+      font: 0.85rem/1.45 ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
+    }
+
+    h1, h2, p, a, li, .arch-name, .samples, .desc, .prompt, .error, .callout {
+      overflow-wrap: anywhere;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    @media (min-width: 720px) {
+      .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 640px) {
+      .wrap { padding-top: 20px; }
+      .search { flex-direction: column; }
+      .primary, .examples button { width: 100%; }
+      .arch-row { flex-direction: column; gap: 2px; }
+      .arch-meta { flex-basis: auto; }
+    }
+
+    @keyframes loading-slide {
+      from { transform: translateX(-120%); }
+      to { transform: translateX(320%); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; }
+      .loading-bar span { width: 100%; animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <p class="mark">Repo2Quest</p>
+      <h1>Turn a public GitHub repository into a contributor quest.</h1>
+      <p class="lede">Read the public repository, then follow a top-level map, a reading order, and a short quiz. Fixed rules in this page build the quest from GitHub’s API.</p>
+    </header>
+    <main id="app">
+      <form id="quest-form">
+        <label for="repo-input">Public GitHub repository</label>
+        <div class="search">
+          <input id="repo-input" name="repo" type="text" placeholder="owner/repo" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="repo-help error-text">
+          <button class="primary" type="submit">Build quest</button>
+        </div>
+        <p class="examples-label" id="examples-label">Try a public repository</p>
+        <div class="examples" role="group" aria-labelledby="examples-label">
+          <button type="button" data-example="facebook/react" aria-pressed="false">facebook/react</button>
+          <button type="button" data-example="expressjs/express" aria-pressed="false">expressjs/express</button>
+          <button type="button" data-example="twbs/bootstrap" aria-pressed="false">twbs/bootstrap</button>
+        </div>
+        <p class="fineprint" id="repo-help">Public repositories only. Each quest sends up to three unauthenticated requests to the GitHub API, which allows about 60 per hour per IP. Missions and the quiz are heuristics, not AI-generated. Copying a Grok prompt does not call Grok.</p>
+      </form>
+      <p id="status" class="status" role="status"></p>
+      <div id="empty" class="panel stage">
+        <p class="kicker">Empty</p>
+        <h2>No quest yet</h2>
+        <p class="note">Paste a public <code>owner/repo</code> or choose an example. A quest appears only after the GitHub API responds. Nothing here is a saved sample.</p>
+      </div>
+      <div id="loading" class="panel stage" hidden role="status" aria-live="polite">
+        <p class="kicker">Loading</p>
+        <h2 id="loading-title">Reading the public GitHub API</h2>
+        <p id="loading-detail" class="note"></p>
+        <div class="bar loading-bar" aria-hidden="true"><span></span></div>
+        <ol class="steps" id="loading-steps">
+          <li data-step="repo" data-state="waiting">Repository</li>
+          <li data-step="languages" data-state="waiting">Languages</li>
+          <li data-step="tree" data-state="waiting">File tree</li>
+        </ol>
+      </div>
+      <div id="error" class="error stage" role="alert" hidden>
+        <p class="error-title" id="error-title">Could not build a quest</p>
+        <p id="error-text"></p>
+      </div>
+      <div id="results" class="results" hidden></div>
+    </main>
+    <footer>
+      <p>Missions and the quiz are rule-based heuristics run in your browser. A model does not write them. The Grok button only copies a prompt; no API key is used and nothing is sent to Grok.</p>
+    </footer>
+  </div>
+  <noscript>
+    <p class="wrap">Repo2Quest needs JavaScript to call the GitHub API and build the quest.</p>
+  </noscript>
+  <script>
+    (function () {
+      "use strict";
+
+      var COLORS = ["#146c43", "#1f7a8c", "#c47b2b", "#6b4c9a", "#3d6b4f", "#8a5a44", "#355c7d", "#6e7a3a"];
+      var nf = new Intl.NumberFormat("en-US");
+      var RESERVED_OWNERS = {
+        topics: 1, features: 1, marketplace: 1, settings: 1, explore: 1, notifications: 1,
+        new: 1, organizations: 1, orgs: 1, login: 1, signup: 1, pricing: 1, about: 1,
+        collections: 1, events: 1, sponsors: 1, "customer-stories": 1, security: 1,
+        readme: 1, apps: 1, codespaces: 1, enterprise: 1, pulls: 1, issues: 1,
+        account: 1, sessions: 1, search: 1, trending: 1, users: 1, contact: 1,
+        team: 1, "open-source": 1, solutions: 1, resources: 1, nonprofit: 1, education: 1
+      };
+      var DIR_ROLES = {
+        src: "Application source",
+        source: "Application source",
+        lib: "Library code",
+        app: "Application code",
+        apps: "Applications",
+        packages: "Workspace packages",
+        package: "Package",
+        pkg: "Packages",
+        internal: "Internal packages",
+        cmd: "Command entry points",
+        commands: "Command entry points",
+        cli: "Command-line interface",
+        bin: "Executables",
+        server: "Server code",
+        client: "Client code",
+        web: "Web app",
+        frontend: "Frontend",
+        backend: "Backend",
+        api: "API",
+        components: "UI components",
+        pages: "Pages",
+        routes: "Routes",
+        public: "Static public files",
+        static: "Static assets",
+        assets: "Assets",
+        images: "Images",
+        img: "Images",
+        styles: "Styles",
+        css: "Styles",
+        scss: "Styles",
+        sass: "Styles",
+        js: "JavaScript source",
+        ts: "TypeScript source",
+        test: "Tests",
+        tests: "Tests",
+        __tests__: "Tests",
+        spec: "Tests",
+        specs: "Tests",
+        testing: "Test support",
+        e2e: "End-to-end tests",
+        docs: "Documentation",
+        doc: "Documentation",
+        documentation: "Documentation",
+        examples: "Examples",
+        example: "Examples",
+        samples: "Samples",
+        demo: "Demos",
+        demos: "Demos",
+        scripts: "Scripts and tooling",
+        script: "Scripts and tooling",
+        tools: "Tools",
+        tool: "Tools",
+        build: "Build output or config",
+        dist: "Build output",
+        out: "Build output",
+        config: "Configuration",
+        configs: "Configuration",
+        ".github": "Automation and community files",
+        ".circleci": "CI config",
+        ".vscode": "Editor settings",
+        ci: "CI config",
+        plugins: "Plugins",
+        plugin: "Plugins",
+        crates: "Rust crates",
+        vendor: "Vendored dependencies",
+        third_party: "Third-party code",
+        "third-party": "Third-party code",
+        node_modules: "Installed dependencies",
+        fixtures: "Test fixtures",
+        testdata: "Test data",
+        data: "Data files",
+        types: "Type definitions",
+        typings: "Type definitions",
+        hooks: "Hooks",
+        middleware: "Middleware",
+        models: "Models",
+        controllers: "Controllers",
+        views: "Views",
+        templates: "Templates",
+        migrations: "Database migrations",
+        db: "Database",
+        android: "Android project",
+        ios: "iOS project",
+        desktop: "Desktop app",
+        mobile: "Mobile app",
+        site: "Website",
+        blog: "Blog",
+        rfcs: "RFCs",
+        benchmarks: "Benchmarks",
+        bench: "Benchmarks",
+        compiler: "Compiler",
+        core: "Core",
+        modules: "Modules",
+        extensions: "Extensions",
+        flow: "Flow types",
+        integration: "Integration tests"
+      };
+      var FILE_ROLES = {
+        "readme.md": "Project overview",
+        "readme.rst": "Project overview",
+        "readme.txt": "Project overview",
+        "readme": "Project overview",
+        "license": "License",
+        "license.md": "License",
+        "license.txt": "License",
+        "copying": "License",
+        "contributing.md": "Contribution guide",
+        "contributing.rst": "Contribution guide",
+        "contributing": "Contribution guide",
+        "code_of_conduct.md": "Code of conduct",
+        "security.md": "Security policy",
+        "changelog.md": "Changelog",
+        "changelog": "Changelog",
+        "history.md": "Changelog",
+        "index.js": "Entry point",
+        "index.ts": "Entry point",
+        "index.tsx": "Entry point",
+        "index.mjs": "Entry point",
+        "main.js": "Entry point",
+        "main.ts": "Entry point",
+        "main.py": "Entry point",
+        "main.go": "Entry point",
+        "main.rs": "Entry point",
+        "main.java": "Entry point",
+        "app.js": "Entry point",
+        "server.js": "Entry point",
+        "mod.rs": "Entry point",
+        "lib.rs": "Entry point",
+        "__init__.py": "Entry point",
+        "package.json": "Node package manifest",
+        "package-lock.json": "npm lockfile",
+        "pnpm-lock.yaml": "pnpm lockfile",
+        "yarn.lock": "Yarn lockfile",
+        "pnpm-workspace.yaml": "pnpm workspace",
+        "cargo.toml": "Rust package manifest",
+        "go.mod": "Go module manifest",
+        "go.sum": "Go checksums",
+        "pyproject.toml": "Python project manifest",
+        "setup.py": "Python package setup",
+        "setup.cfg": "Python package setup",
+        "requirements.txt": "Python dependencies",
+        "pipfile": "Python dependencies",
+        "gemfile": "Ruby dependencies",
+        "composer.json": "PHP package manifest",
+        "pom.xml": "Maven project",
+        "build.gradle": "Gradle build",
+        "build.gradle.kts": "Gradle build",
+        "cmakelists.txt": "CMake project",
+        "makefile": "Make build",
+        "dockerfile": "Container image",
+        "docker-compose.yml": "Container compose file",
+        "docker-compose.yaml": "Container compose file",
+        ".gitignore": "Git ignore rules",
+        ".editorconfig": "Editor formatting",
+        "tsconfig.json": "TypeScript config",
+        "vite.config.ts": "Vite config",
+        "vite.config.js": "Vite config",
+        "mix.exs": "Elixir project"
+      };
+      var MANIFEST_ORDER = [
+        "package.json", "cargo.toml", "go.mod", "pyproject.toml", "setup.py",
+        "requirements.txt", "gemfile", "composer.json", "pom.xml", "build.gradle",
+        "build.gradle.kts", "cmakelists.txt", "makefile", "mix.exs"
+      ];
+      var MANIFEST_DETAIL = {
+        "package.json": "Check the package name, scripts, and dependencies. Scripts are often how maintainers test and build.",
+        "cargo.toml": "Check the package name, features, and dependencies.",
+        "go.mod": "Check the module path and dependencies.",
+        "pyproject.toml": "Check the project name, build system, and dependencies.",
+        "setup.py": "Check how the Python package is named and installed.",
+        "requirements.txt": "Check the Python dependencies the project expects.",
+        "gemfile": "Check the Ruby dependencies.",
+        "composer.json": "Check the PHP package name and dependencies.",
+        "pom.xml": "Check the Maven coordinates, modules, and build plugins.",
+        "build.gradle": "Check the Gradle plugins, source sets, and dependencies.",
+        "build.gradle.kts": "Check the Gradle plugins, source sets, and dependencies.",
+        "cmakelists.txt": "Check the CMake targets and how the project is configured.",
+        "makefile": "Check the Make targets maintainers use to build and test.",
+        "mix.exs": "Check the Elixir application name and dependencies."
+      };
+      var SOURCE_PRIORITY = {
+        src: 1, source: 1, lib: 1, app: 1, apps: 1, packages: 1, pkg: 1, internal: 1,
+        cmd: 1, crates: 1, core: 1, compiler: 1, server: 1, client: 1, web: 1,
+        js: 1, ts: 1, scss: 1, css: 1, cli: 1
+      };
+      var SKIP_SOURCE = {
+        test: 1, tests: 1, __tests__: 1, spec: 1, specs: 1, e2e: 1, docs: 1, doc: 1,
+        documentation: 1, ".github": 1, examples: 1, example: 1, fixtures: 1,
+        scripts: 1, script: 1, tools: 1, ".vscode": 1, node_modules: 1, dist: 1,
+        build: 1, out: 1, vendor: 1, coverage: 1, benchmarks: 1, bench: 1
+      };
+      var CODE_DIRS = {
+        src: 1, source: 1, lib: 2, app: 3, apps: 3, packages: 4, pkg: 4, internal: 5,
+        cmd: 6, commands: 6, cli: 6, bin: 7, crates: 8, core: 9, compiler: 10,
+        server: 11, client: 12, web: 13, frontend: 14, backend: 15, api: 16,
+        components: 17, pages: 18, js: 19, ts: 20, scss: 21, css: 22
+      };
+      var TEST_DIRS = {
+        test: 1, tests: 1, __tests__: 1, spec: 2, specs: 2, e2e: 3, integration: 4,
+        fixtures: 5, testdata: 5, benchmarks: 6, bench: 6, examples: 7, example: 7,
+        samples: 7, demo: 8, demos: 8
+      };
+      var DOC_DIRS = { docs: 1, doc: 1, documentation: 1, rfcs: 2, ".github": 3, site: 4, blog: 5 };
+      var TOOL_DIRS = {
+        scripts: 1, script: 1, tools: 2, tool: 2, build: 3, config: 4, configs: 4,
+        ci: 5, ".circleci": 5, ".vscode": 6, dist: 7, out: 7, vendor: 8, node_modules: 9
+      };
+      var ENTRY_FILES = {
+        "index.js": 1, "index.ts": 1, "index.tsx": 1, "index.mjs": 1,
+        "main.js": 2, "main.ts": 2, "main.py": 2, "main.go": 2, "main.rs": 2, "main.java": 2,
+        "app.js": 3, "server.js": 3, "mod.rs": 4, "lib.rs": 4, "__init__.py": 5
+      };
+      var MAP_GROUPS = [
+        ["code", "Code"],
+        ["tests", "Tests and examples"],
+        ["docs", "Docs and community"],
+        ["tooling", "Tooling"],
+        ["other", "Other directories"],
+        ["files", "Project files"]
+      ];
+
+      var input = document.getElementById("repo-input");
+      var form = document.getElementById("quest-form");
+      var statusEl = document.getElementById("status");
+      var emptyEl = document.getElementById("empty");
+      var loadingEl = document.getElementById("loading");
+      var loadingTitle = document.getElementById("loading-title");
+      var loadingDetail = document.getElementById("loading-detail");
+      var errorEl = document.getElementById("error");
+      var errorTitle = document.getElementById("error-title");
+      var errorText = document.getElementById("error-text");
+      var resultsEl = document.getElementById("results");
+      var exampleButtons = Array.prototype.slice.call(document.querySelectorAll("[data-example]"));
+      var submitButton = form.querySelector("button[type='submit']");
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        start(input.value);
+      });
+      exampleButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var value = btn.getAttribute("data-example") || "";
+          input.value = value;
+          syncExamples();
+          start(value);
+        });
+      });
+      input.addEventListener("input", syncExamples);
+
+      function start(raw) {
+        var parsed = parseRepoInput(raw);
+        hideError();
+        if (parsed.error) {
+          input.setAttribute("aria-invalid", "true");
+          hideResults();
+          hideLoading();
+          hideEmpty();
+          setStatus("");
+          showError(parsed.error, "Check the repository field");
+          input.focus();
+          return;
+        }
+        input.setAttribute("aria-invalid", "false");
+        input.value = parsed.owner + "/" + parsed.repo;
+        syncExamples();
+        hideResults();
+        hideEmpty();
+        hideError();
+        setBusy(true);
+        setStatus("");
+        var label = parsed.owner + "/" + parsed.repo;
+        showLoading(label, { repo: "active", languages: "waiting", tree: "waiting" });
+        loadRepo(parsed, function (steps) {
+          showLoading(label, steps);
+        }).then(function (model) {
+          hideLoading();
+          render(model);
+          setStatus("Quest ready for " + model.fullName + ".");
+          try {
+            var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            resultsEl.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+          } catch (scrollError) { /* The quest is already on the page. */ }
+        }).catch(function (err) {
+          hideResults();
+          hideLoading();
+          setStatus("");
+          showError(err && err.message ? err.message : "The quest could not be built. No substitute data is shown.", "Could not build a quest");
+        }).then(function () {
+          setBusy(false);
+        });
+      }
+
+      function setBusy(busy) {
+        submitButton.disabled = busy;
+        input.disabled = busy;
+        exampleButtons.forEach(function (btn) { btn.disabled = busy; });
+        document.getElementById("app").setAttribute("aria-busy", busy ? "true" : "false");
+      }
+
+      function setStatus(text) {
+        statusEl.textContent = text;
+      }
+
+      function syncExamples() {
+        var value = input.value.trim().toLowerCase();
+        exampleButtons.forEach(function (btn) {
+          var match = (btn.getAttribute("data-example") || "").toLowerCase() === value;
+          btn.setAttribute("aria-pressed", match ? "true" : "false");
+          btn.classList.toggle("is-current", match);
+        });
+      }
+
+      function showLoading(repoLabel, steps) {
+        loadingEl.hidden = false;
+        loadingTitle.textContent = "Reading " + repoLabel;
+        loadingDetail.textContent = loadingSentence(steps);
+        Array.prototype.forEach.call(loadingEl.querySelectorAll("[data-step]"), function (item) {
+          var state = steps[item.getAttribute("data-step")] || "waiting";
+          item.setAttribute("data-state", state);
+          var name = item.textContent.replace(/,.*$/, "");
+          item.setAttribute("aria-label", name + ", " + stepLabel(state));
+        });
+      }
+
+      function loadingSentence(steps) {
+        if (steps.repo === "active") {
+          return "Contacting the public GitHub API. No quest is shown until the repository responds.";
+        }
+        return "Repository loaded. Requesting the language breakdown and file tree.";
+      }
+
+      function stepLabel(state) {
+        if (state === "active") return "in progress";
+        if (state === "done") return "received";
+        if (state === "failed") return "unavailable";
+        if (state === "skipped") return "not requested";
+        return "waiting";
+      }
+
+      function hideLoading() {
+        loadingEl.hidden = true;
+      }
+
+      function hideEmpty() {
+        emptyEl.hidden = true;
+      }
+
+      function showError(text, title) {
+        hideEmpty();
+        hideLoading();
+        errorEl.hidden = false;
+        errorTitle.textContent = title || "Could not build a quest";
+        errorText.textContent = text;
+      }
+
+      function hideError() {
+        errorEl.hidden = true;
+        errorTitle.textContent = "Could not build a quest";
+        errorText.textContent = "";
+      }
+
+      function hideResults() {
+        resultsEl.hidden = true;
+        resultsEl.textContent = "";
+      }
+
+      function parseRepoInput(raw) {
+        var text = String(raw || "").trim().replace(/^["']|["']$/g, "");
+        if (!text) return { error: "Enter a public GitHub URL or owner/repo." };
+
+        var ssh = text.match(/^git@github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i);
+        if (ssh) return validateNames(ssh[1], ssh[2]);
+
+        var looksLikeUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) || /^github\.com\//i.test(text) || /^www\.github\.com\//i.test(text);
+        if (looksLikeUrl) {
+          var href = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : "https://" + text;
+          var url;
+          try { url = new URL(href); }
+          catch (e) { return { error: "That URL could not be parsed. Use https://github.com/owner/repo." }; }
+          var host = url.hostname.replace(/^www\./i, "").toLowerCase();
+          if (host !== "github.com") return { error: "Only public github.com repositories are supported." };
+          var parts = url.pathname.split("/").filter(Boolean);
+          if (parts.length < 2) return { error: "Include both the owner and the repository, like github.com/owner/repo." };
+          if (RESERVED_OWNERS[parts[0].toLowerCase()]) {
+            return { error: "That looks like a GitHub site page, not a repository. Use owner/repo." };
+          }
+          return validateNames(parts[0], parts[1].replace(/\.git$/i, ""));
+        }
+
+        if (/\s/.test(text)) return { error: "Use owner/repo, for example facebook/react." };
+        var slashParts = text.split("/").filter(Boolean);
+        if (slashParts.length !== 2) return { error: "Use owner/repo, for example facebook/react." };
+        return validateNames(slashParts[0], slashParts[1].replace(/\.git$/i, ""));
+      }
+
+      function validateNames(owner, repo) {
+        if (!isValidOwner(owner) || !isValidRepo(repo)) {
+          return { error: "That owner or repository name is not valid on GitHub." };
+        }
+        return { owner: owner, repo: repo };
+      }
+
+      function isValidOwner(owner) {
+        return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(owner);
+      }
+
+      function isValidRepo(repo) {
+        if (!repo || repo === "." || repo === "..") return false;
+        return /^[A-Za-z0-9._-]{1,100}$/.test(repo);
+      }
+
+      function loadRepo(parsed, onProgress) {
+        var ctrl = new AbortController();
+        var timer = setTimeout(function () { ctrl.abort(); }, 45000);
+        var owner = encodeURIComponent(parsed.owner);
+        var repo = encodeURIComponent(parsed.repo);
+        var base = "https://api.github.com/repos/" + owner + "/" + repo;
+        var steps = { repo: "active", languages: "waiting", tree: "waiting" };
+        function report(patch) {
+          Object.keys(patch).forEach(function (key) { steps[key] = patch[key]; });
+          if (onProgress) onProgress({ repo: steps.repo, languages: steps.languages, tree: steps.tree });
+        }
+        report({});
+        return fetchJson(base, ctrl.signal).then(function (repoRes) {
+          var data = repoRes.data;
+          if (!data || typeof data !== "object" || typeof data.full_name !== "string") {
+            throw new Error("GitHub returned an unexpected repository payload.");
+          }
+          if (data.private === true) {
+            throw new Error("That repository is private. Repo2Quest only reads public repositories.");
+          }
+          var rate = readRate(repoRes.headers);
+          var languages = [];
+          var languagesError = null;
+          var tree = null;
+          var treeError = null;
+          var truncated = false;
+          var hasBranch = typeof data.default_branch === "string" && data.default_branch;
+          report({ repo: "done", languages: "active", tree: hasBranch ? "active" : "skipped" });
+
+          var jobs = [];
+          jobs.push(fetchJson(base + "/languages", ctrl.signal).then(function (langRes) {
+            languages = normalizeLanguages(langRes.data);
+            rate = lowerRate(rate, readRate(langRes.headers));
+            report({ languages: "done" });
+          }, function (err) {
+            languagesError = err && err.message ? err.message : "The language breakdown could not be loaded.";
+            report({ languages: "failed" });
+          }));
+
+          if (hasBranch) {
+            jobs.push(fetchJson(base + "/git/trees/" + encodeURIComponent(data.default_branch) + "?recursive=1", ctrl.signal).then(function (treeRes) {
+              rate = lowerRate(rate, readRate(treeRes.headers));
+              if (!treeRes.data || !Array.isArray(treeRes.data.tree)) {
+                treeError = "GitHub returned an unexpected file tree.";
+                report({ tree: "failed" });
+                return;
+              }
+              tree = treeRes.data.tree;
+              truncated = treeRes.data.truncated === true;
+              report({ tree: "done" });
+            }, function (err) {
+              treeError = err && err.message ? err.message : "The file tree could not be loaded.";
+              report({ tree: "failed" });
+            }));
+          } else {
+            treeError = "This repository has no default branch, so there is no file tree to map.";
+          }
+
+          return Promise.all(jobs).then(function () {
+            return buildModel(data, languages, languagesError, tree, treeError, truncated, rate);
+          });
+        }).finally(function () {
+          clearTimeout(timer);
+        });
+      }
+
+      function fetchJson(url, signal) {
+        return fetch(url, { method: "GET", signal: signal, credentials: "omit" }).then(function (res) {
+          return res.text().then(function (text) {
+            var data = null;
+            if (text) {
+              try { data = JSON.parse(text); }
+              catch (e) { data = null; }
+            }
+            if (!res.ok) throw apiError(res.status, data);
+            if (data == null || typeof data !== "object") throw new Error("GitHub returned an empty response.");
+            return { data: data, headers: res.headers };
+          });
+        }, function (err) {
+          if (err && err.name === "AbortError") {
+            throw new Error("The GitHub API took too long to respond. Repo2Quest does not fill in guessed data.");
+          }
+          var msg = "Could not reach the GitHub API. Check your connection. Repo2Quest does not show cached or sample results.";
+          if (location.protocol === "file:") {
+            msg += " This page was opened as a local file. If the browser blocks that, serve the folder with a static server.";
+          }
+          throw new Error(msg);
+        });
+      }
+
+      function apiError(status, data) {
+        var apiMessage = data && typeof data.message === "string" ? clip(data.message, 240) : "";
+        if (status === 404) {
+          return new Error("GitHub returned 404. The repository may be private, renamed, or missing. Only public repositories can be read here.");
+        }
+        if (status === 403 || status === 429) {
+          if (status === 429 || /rate limit/i.test(apiMessage)) {
+            return new Error("GitHub rate limit reached for this network. Unauthenticated use is about 60 requests per hour. Wait and try again. No substitute data is shown.");
+          }
+          return new Error(apiMessage
+            ? "GitHub refused the request: " + apiMessage
+            : "GitHub refused the request (403). Private repositories cannot be read here.");
+        }
+        if (status === 409) {
+          return new Error(apiMessage || "GitHub could not return that resource (409).");
+        }
+        return new Error(apiMessage || ("GitHub API error " + status + "."));
+      }
+
+      function readRate(headers) {
+        if (!headers || !headers.get) return null;
+        var remaining = Number(headers.get("x-ratelimit-remaining"));
+        var limit = Number(headers.get("x-ratelimit-limit"));
+        if (!Number.isFinite(remaining) || !Number.isFinite(limit)) return null;
+        return { remaining: remaining, limit: limit };
+      }
+
+      function lowerRate(a, b) {
+        if (!b) return a;
+        if (!a) return b;
+        return b.remaining < a.remaining ? b : a;
+      }
+
+      function normalizeLanguages(data) {
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+          throw new Error("GitHub returned an unexpected language breakdown.");
+        }
+        var rows = [];
+        Object.keys(data).forEach(function (name) {
+          if (typeof data[name] === "number" && data[name] > 0) rows.push([name, data[name]]);
+        });
+        var total = rows.reduce(function (sum, row) { return sum + row[1]; }, 0);
+        rows.sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); });
+        return rows.map(function (row) {
+          return { name: row[0], bytes: row[1], percent: total ? (row[1] / total) * 100 : 0 };
+        });
+      }
+
+      function buildModel(data, languages, languagesError, tree, treeError, truncated, rate) {
+        var summary = summarizeTree(tree || []);
+        var htmlUrl = safeHttpUrl(data.html_url);
+        var homepage = typeof data.homepage === "string" ? safeHttpUrl(data.homepage) : null;
+        var topics = Array.isArray(data.topics) ? data.topics.filter(function (t) { return typeof t === "string" && t; }) : [];
+        return {
+          fullName: data.full_name,
+          htmlUrl: htmlUrl,
+          description: typeof data.description === "string" ? data.description.trim() : "",
+          stars: asCount(data.stargazers_count),
+          forks: asCount(data.forks_count),
+          openIssues: asCount(data.open_issues_count),
+          defaultBranch: typeof data.default_branch === "string" && data.default_branch ? data.default_branch : null,
+          licenseLabel: licenseLabel(data.license),
+          pushedAt: typeof data.pushed_at === "string" ? data.pushed_at : null,
+          archived: data.archived === true,
+          isFork: data.fork === true,
+          parentName: data.parent && typeof data.parent.full_name === "string" ? data.parent.full_name : null,
+          homepage: homepage,
+          topics: topics,
+          languages: languages,
+          languagesError: languagesError,
+          primaryLanguage: languages.length ? languages[0] : null,
+          treeError: tree ? null : treeError,
+          treeTruncated: truncated,
+          fileCount: summary.fileCount,
+          dirCount: summary.dirCount,
+          topLevel: summary.topLevel,
+          rate: rate
+        };
+      }
+
+      function asCount(n) {
+        return typeof n === "number" && Number.isFinite(n) ? n : null;
+      }
+
+      function licenseLabel(license) {
+        if (!license || typeof license !== "object") return "No license reported";
+        if (typeof license.spdx_id === "string" && license.spdx_id && license.spdx_id !== "NOASSERTION") return license.spdx_id;
+        if (typeof license.name === "string" && license.name) return license.name;
+        return "No license reported";
+      }
+
+      function safeHttpUrl(value) {
+        if (typeof value !== "string" || !value) return null;
+        try {
+          var url = new URL(value);
+          if (url.protocol === "http:" || url.protocol === "https:") return url.href;
+        } catch (e) { /* ignore invalid urls */ }
+        return null;
+      }
+
+      function summarizeTree(tree) {
+        var top = new Map();
+        var fileCount = 0;
+        var dirCount = 0;
+        tree.forEach(function (item) {
+          if (!item || typeof item.path !== "string" || !item.path) return;
+          if (item.type === "blob") fileCount += 1;
+          else if (item.type === "tree") dirCount += 1;
+          var parts = item.path.split("/");
+          var name = parts[0];
+          var rec = top.get(name);
+          if (!rec) {
+            rec = { name: name, isDir: false, seenExact: false, files: 0, isSubmodule: false, samples: new Map() };
+            top.set(name, rec);
+          }
+          if (parts.length === 1) {
+            rec.seenExact = true;
+            rec.isDir = item.type === "tree";
+            rec.isSubmodule = item.type === "commit";
+          } else {
+            if (!rec.seenExact) rec.isDir = true;
+            if (item.type === "blob") rec.files += 1;
+            if (rec.samples.size < 40) {
+              var child = parts[1];
+              var childIsDir = parts.length > 2 || item.type === "tree";
+              rec.samples.set(child, rec.samples.get(child) === true || childIsDir);
+            }
+          }
+        });
+        var topLevel = Array.from(top.values()).map(function (rec) {
+          var samples = Array.from(rec.samples.entries()).map(function (entry) {
+            return entry[0] + (entry[1] ? "/" : "");
+          }).sort(function (a, b) { return a.localeCompare(b); });
+          return {
+            name: rec.name,
+            isDir: rec.isDir,
+            files: rec.files,
+            isSubmodule: rec.isSubmodule,
+            role: roleFor(rec),
+            samples: samples.slice(0, 4)
+          };
+        });
+        topLevel.sort(function (a, b) {
+          if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+          if (a.isDir && b.isDir && a.files !== b.files) return b.files - a.files;
+          return a.name.localeCompare(b.name);
+        });
+        return { topLevel: topLevel, fileCount: fileCount, dirCount: dirCount };
+      }
+
+      function roleFor(rec) {
+        if (rec.isSubmodule) return "Git submodule";
+        var key = rec.name.toLowerCase();
+        if (rec.isDir) return DIR_ROLES[key] || "Top-level directory";
+        return FILE_ROLES[key] || "Top-level file";
+      }
+
+      function render(model) {
+        resultsEl.textContent = "";
+        resultsEl.hidden = false;
+        resultsEl.appendChild(renderSummary(model));
+        resultsEl.appendChild(renderLanguages(model));
+        resultsEl.appendChild(renderArchitecture(model));
+        resultsEl.appendChild(renderMissions(model));
+        resultsEl.appendChild(renderQuiz(model));
+        resultsEl.appendChild(renderPrompt(model));
+      }
+
+      function renderSummary(model) {
+        var panel = el("section", { class: "panel" });
+        panel.appendChild(el("p", { class: "kicker", text: "Summary" }));
+        var head = el("div", { class: "summary-head" });
+        head.appendChild(el("h2", { text: model.fullName }));
+        if (model.htmlUrl) {
+          head.appendChild(externalLink(model.htmlUrl, "Open on GitHub"));
+        }
+        panel.appendChild(head);
+        panel.appendChild(el("p", { class: "desc", text: model.description || "No description provided." }));
+        if (model.archived) {
+          panel.appendChild(el("p", { class: "callout", text: "Archived repository. You can still read it. Maintainers may not accept contributions." }));
+        }
+        if (model.isFork) {
+          var fork = el("p", { class: "callout" });
+          fork.appendChild(document.createTextNode(model.parentName ? "Fork of " : "This repository is a fork."));
+          if (model.parentName) {
+            var parentUrl = safeHttpUrl("https://github.com/" + model.parentName);
+            if (parentUrl) fork.appendChild(externalLink(parentUrl, model.parentName));
+            else fork.appendChild(document.createTextNode(model.parentName));
+            fork.appendChild(document.createTextNode("."));
+          }
+          panel.appendChild(fork);
+        }
+        var stats = el("div", { class: "stats" });
+        stats.appendChild(stat("Stars", formatCount(model.stars)));
+        stats.appendChild(stat("Forks", formatCount(model.forks)));
+        stats.appendChild(stat("Open issues + PRs", formatCount(model.openIssues)));
+        stats.appendChild(stat("Default branch", model.defaultBranch || "Unknown"));
+        stats.appendChild(stat("License", model.licenseLabel));
+        stats.appendChild(stat("Last push", formatDate(model.pushedAt)));
+        panel.appendChild(stats);
+        if (model.topics.length) {
+          var topics = el("div", { class: "topics" });
+          model.topics.slice(0, 12).forEach(function (topic) {
+            topics.appendChild(el("span", { text: topic }));
+          });
+          if (model.topics.length > 12) {
+            topics.appendChild(el("span", { text: "+" + (model.topics.length - 12) + " more" }));
+          }
+          panel.appendChild(topics);
+        }
+        if (model.homepage) {
+          var home = el("p", { class: "note" });
+          home.appendChild(document.createTextNode("Homepage: "));
+          home.appendChild(externalLink(model.homepage, model.homepage));
+          panel.appendChild(home);
+        }
+        var source = "Live public GitHub API data for " + model.fullName + ". This is not a saved sample.";
+        if (model.rate) {
+          source += " Unauthenticated requests remaining this hour: " + formatCount(model.rate.remaining) + " of " + formatCount(model.rate.limit) + ".";
+        }
+        panel.appendChild(el("p", { class: "note", text: source }));
+        return panel;
+      }
+
+      function renderLanguages(model) {
+        var panel = section("Languages", "Language breakdown");
+        panel.appendChild(el("p", { class: "note", text: "Sizes are the byte counts GitHub’s linguist data reports." }));
+        if (model.languagesError) {
+          panel.appendChild(el("p", { class: "desc", text: "Language breakdown could not be loaded. " + model.languagesError }));
+          return panel;
+        }
+        if (!model.languages.length) {
+          panel.appendChild(el("p", { class: "desc", text: "GitHub reported no language breakdown for this repository." }));
+          return panel;
+        }
+        var groups = languageGroups(model.languages);
+        var bar = el("div", { class: "bar", role: "img" });
+        bar.setAttribute("aria-label", "Language breakdown: " + groups.map(function (g) {
+          return g.name + " " + formatPercent(g.percent);
+        }).join(", "));
+        groups.forEach(function (g) {
+          var seg = el("span");
+          seg.style.width = g.percent + "%";
+          seg.style.background = g.color;
+          bar.appendChild(seg);
+        });
+        panel.appendChild(bar);
+        var list = el("ul", { class: "legend" });
+        groups.forEach(function (g) {
+          var item = el("li");
+          var sw = el("span", { class: "swatch", "aria-hidden": "true" });
+          sw.style.background = g.color;
+          item.appendChild(sw);
+          item.appendChild(el("span", { text: g.name + " · " + formatPercent(g.percent) + " · " + formatBytes(g.bytes) }));
+          list.appendChild(item);
+        });
+        panel.appendChild(list);
+        var other = groups.filter(function (g) { return g.members; })[0];
+        if (other) {
+          panel.appendChild(el("p", { class: "note", text: "Other combines " + other.members + "." }));
+        }
+        return panel;
+      }
+
+      function languageGroups(languages) {
+        var list = languages.length <= 8 ? languages : languages.slice(0, 7);
+        var groups = list.map(function (lang, index) {
+          return { name: lang.name, bytes: lang.bytes, percent: lang.percent, color: COLORS[index % COLORS.length] };
+        });
+        if (languages.length > 8) {
+          var rest = languages.slice(7);
+          groups.push({
+            name: "Other",
+            bytes: rest.reduce(function (sum, lang) { return sum + lang.bytes; }, 0),
+            percent: rest.reduce(function (sum, lang) { return sum + lang.percent; }, 0),
+            color: COLORS[7],
+            members: rest.map(function (lang) { return lang.name; }).join(", ")
+          });
+        }
+        return groups;
+      }
+
+      function mapGroup(item) {
+        var key = item.name.toLowerCase();
+        if (!item.isDir) return ENTRY_FILES[key] ? "code" : "files";
+        if (CODE_DIRS[key]) return "code";
+        if (TEST_DIRS[key]) return "tests";
+        if (DOC_DIRS[key]) return "docs";
+        if (TOOL_DIRS[key]) return "tooling";
+        return "other";
+      }
+
+      function fileRank(item) {
+        var key = item.name.toLowerCase();
+        if (/^readme(\.|$)/.test(key)) return 0;
+        if (/^contributing(\.|$)/.test(key)) return 1;
+        if (/^(license|copying)(\.|$)/.test(key)) return 2;
+        var manifestAt = MANIFEST_ORDER.indexOf(key);
+        if (manifestAt >= 0) return 10 + manifestAt;
+        if (key.indexOf("lock") !== -1) return 70;
+        if (key.charAt(0) === ".") return 80;
+        return 40;
+      }
+
+      function compareMapItems(group, a, b) {
+        var keyA = a.name.toLowerCase();
+        var keyB = b.name.toLowerCase();
+        if (group === "code") {
+          if (a.isDir !== b.isDir) return a.isDir ? 1 : -1;
+          if (!a.isDir) return (ENTRY_FILES[keyA] || 99) - (ENTRY_FILES[keyB] || 99) || a.name.localeCompare(b.name);
+          var rankA = CODE_DIRS[keyA] || 99;
+          var rankB = CODE_DIRS[keyB] || 99;
+          if (rankA !== rankB) return rankA - rankB;
+          return b.files - a.files || a.name.localeCompare(b.name);
+        }
+        if (group === "tests" || group === "docs" || group === "tooling") {
+          var table = group === "tests" ? TEST_DIRS : group === "docs" ? DOC_DIRS : TOOL_DIRS;
+          var left = table[keyA] || 99;
+          var right = table[keyB] || 99;
+          if (left !== right) return left - right;
+          return b.files - a.files || a.name.localeCompare(b.name);
+        }
+        if (group === "files") return fileRank(a) - fileRank(b) || a.name.localeCompare(b.name);
+        return b.files - a.files || a.name.localeCompare(b.name);
+      }
+
+      function groupedMap(topLevel) {
+        var buckets = {};
+        topLevel.forEach(function (item) {
+          var group = mapGroup(item);
+          if (!buckets[group]) buckets[group] = [];
+          buckets[group].push(item);
+        });
+        return MAP_GROUPS.map(function (pair) {
+          var items = (buckets[pair[0]] || []).slice().sort(function (a, b) {
+            return compareMapItems(pair[0], a, b);
+          });
+          return { label: pair[1], items: items };
+        }).filter(function (group) { return group.items.length; });
+      }
+
+      function architectureRow(item) {
+        var row = el("div", { class: "arch-row" });
+        var main = el("div", { class: "arch-main" });
+        main.appendChild(el("div", { class: "arch-name", text: item.name + (item.isDir ? "/" : "") }));
+        main.appendChild(el("div", { class: "arch-role", text: item.role }));
+        if (item.isDir && item.samples.length) {
+          main.appendChild(el("div", { class: "samples", text: "Examples: " + item.samples.join(", ") }));
+        } else if (item.isDir && item.files === 0) {
+          main.appendChild(el("div", { class: "samples", text: "No files under this directory in the returned tree." }));
+        }
+        row.appendChild(main);
+        row.appendChild(el("div", { class: "arch-meta", text: item.isDir ? nf.format(item.files) + " files" : "File" }));
+        return row;
+      }
+
+      function renderArchitecture(model) {
+        var panel = section("Architecture", "Top-level map", "Filename rules");
+        panel.appendChild(el("p", { class: "note", text: "Groups come from a fixed list of common names. Unlisted folders stay in Other directories. This is not a reading order." }));
+        if (model.treeError) {
+          panel.appendChild(el("p", { class: "desc", text: "File tree unavailable. " + model.treeError }));
+          return panel;
+        }
+        var totals = nf.format(model.fileCount) + " files and " + nf.format(model.dirCount) + " directories in the returned tree.";
+        if (model.treeTruncated) totals += " GitHub truncated this tree, so the map is partial.";
+        panel.appendChild(el("p", { class: "totals", text: totals }));
+        if (!model.topLevel.length) {
+          panel.appendChild(el("p", { class: "desc", text: "The tree response did not include top-level entries." }));
+          return panel;
+        }
+        var shown = 0;
+        var limit = 30;
+        groupedMap(model.topLevel).forEach(function (group) {
+          if (shown >= limit) return;
+          panel.appendChild(el("h3", { class: "group-label", text: group.label }));
+          group.items.forEach(function (item) {
+            if (shown >= limit) return;
+            shown += 1;
+            panel.appendChild(architectureRow(item));
+          });
+        });
+        if (model.topLevel.length > shown) {
+          panel.appendChild(el("p", { class: "note", text: (model.topLevel.length - shown) + " more top-level entries are not listed." }));
+        }
+        return panel;
+      }
+
+      function renderMissions(model) {
+        var panel = section("Reading missions", "Suggested order", "Heuristic, not AI-generated");
+        panel.appendChild(el("p", { class: "note", text: "Fixed order: overview, contributing guide, manifest, root entry file, source directory, tests, automation, then docs and examples. A model does not write this list." }));
+        var list = el("ol", { class: "missions" });
+        buildMissions(model).forEach(function (mission, index) {
+          var item = el("li");
+          item.appendChild(el("span", { class: "num", text: String(index + 1) }));
+          var body = el("div");
+          body.appendChild(el("p", { class: "mission-title", text: mission.title }));
+          body.appendChild(el("p", { class: "mission-detail", text: mission.detail }));
+          item.appendChild(body);
+          list.appendChild(item);
+        });
+        panel.appendChild(list);
+        return panel;
+      }
+
+      function buildMissions(model) {
+        var files = model.topLevel.filter(function (item) { return !item.isDir; });
+        var missions = [];
+        var readme = files.find(function (file) { return /^readme(\.|$)/i.test(file.name); });
+        var branchBit = model.defaultBranch ? " The default branch is " + model.defaultBranch + "." : "";
+        var archivedBit = model.archived ? " The repository is archived." : "";
+        if (readme) {
+          var readmeDetail = model.description
+            ? "Start with the maintainers’ description: “" + clip(model.description, 160) + "”."
+            : "The repository has no description. " + readme.name + " is the overview.";
+          missions.push({ title: "Read " + readme.name, detail: readmeDetail + branchBit + archivedBit });
+        } else {
+          missions.push({
+            title: "Read the repository overview",
+            detail: (model.description
+              ? "Start with the maintainers’ description: “" + clip(model.description, 160) + "”."
+              : "No description and no README were found at the repository root. Use the top-level names as clues.") + branchBit + archivedBit
+          });
+        }
+
+        var contributing = files.find(function (file) { return /^contributing(\.|$)/i.test(file.name); });
+        if (contributing) {
+          missions.push({
+            title: "Read " + contributing.name,
+            detail: "This file usually names the branch model, the test command, and what a pull request must include."
+          });
+        }
+
+        var manifest = null;
+        MANIFEST_ORDER.some(function (name) {
+          manifest = files.find(function (file) { return file.name.toLowerCase() === name; }) || null;
+          return Boolean(manifest);
+        });
+        if (manifest) {
+          missions.push({
+            title: "Open " + manifest.name,
+            detail: MANIFEST_DETAIL[manifest.name.toLowerCase()] || "This manifest shows how the project is named and built."
+          });
+        }
+
+        var entry = null;
+        Object.keys(ENTRY_FILES).sort(function (a, b) { return ENTRY_FILES[a] - ENTRY_FILES[b]; }).some(function (name) {
+          entry = files.find(function (file) { return file.name.toLowerCase() === name; }) || null;
+          return Boolean(entry);
+        });
+        if (entry) {
+          missions.push({
+            title: "Open " + entry.name,
+            detail: "This root file matches a common entry-point name. Read it before the larger source directories."
+          });
+        }
+
+        var source = pickSourceDir(model.topLevel);
+        if (source) {
+          var sourceDetail = source.role + ". The returned tree lists " + nf.format(source.files) + " files under this directory.";
+          if (source.samples.length) sourceDetail += " File names include " + source.samples.join(", ") + ".";
+          if (model.primaryLanguage) {
+            sourceDetail += " The largest language by bytes is " + model.primaryLanguage.name + " (" + formatPercent(model.primaryLanguage.percent) + ").";
+          }
+          missions.push({ title: "Skim " + source.name + "/", detail: sourceDetail });
+        } else if (model.primaryLanguage) {
+          missions.push({
+            title: "Follow the " + model.primaryLanguage.name + " code",
+            detail: model.primaryLanguage.name + " accounts for " + formatPercent(model.primaryLanguage.percent) + " of the bytes GitHub classified."
+          });
+        }
+
+        var tests = findDir(model.topLevel, ["test", "tests", "__tests__", "spec", "specs", "e2e"]);
+        if (tests) {
+          missions.push({
+            title: "Read one file in " + tests.name + "/",
+            detail: "Tests state expected behavior more directly than most production code. Pick one whose name matches the area you want to change."
+          });
+        }
+
+        var ci = findDir(model.topLevel, [".github"]);
+        if (ci) {
+          missions.push({
+            title: "Skim " + ci.name + "/",
+            detail: "Workflows and templates show which checks a pull request must pass and how reports are filed."
+          });
+        }
+
+        var docs = findDir(model.topLevel, ["docs", "doc", "documentation"]);
+        if (docs) {
+          missions.push({
+            title: "Scan " + docs.name + "/",
+            detail: "Documentation folders often hold the architecture notes the README only links to."
+          });
+        }
+
+        var examples = findDir(model.topLevel, ["examples", "example", "samples", "demo", "demos"]);
+        if (examples) {
+          missions.push({
+            title: "Run or read an example in " + examples.name + "/",
+            detail: "Examples show a public surface the maintainers expect callers to use."
+          });
+        }
+
+        if (model.treeError) {
+          missions.push({
+            title: "Open the file list on GitHub",
+            detail: "The API tree was not available, so this page has no directory map. " + model.treeError
+          });
+        }
+
+        var licenseDetail = model.licenseLabel === "No license reported"
+          ? "GitHub does not report a license. Ask the maintainers before you copy code or open a pull request."
+          : "GitHub reports the license as " + model.licenseLabel + ". Read it before you contribute.";
+        missions.push({
+          title: "Choose a narrow first change",
+          detail: licenseDetail + " Look for a documentation typo, a small test, or an issue marked for newcomers."
+        });
+
+        var closing = missions[missions.length - 1];
+        var head = missions.slice(0, -1);
+        while (head.length > 6) head.pop();
+        return head.concat(closing);
+      }
+
+      function pickSourceDir(topLevel) {
+        var dirs = topLevel.filter(function (item) { return item.isDir; });
+        var preferred = dirs.filter(function (dir) { return SOURCE_PRIORITY[dir.name.toLowerCase()]; });
+        var pool = preferred.length ? preferred : dirs.filter(function (dir) { return !SKIP_SOURCE[dir.name.toLowerCase()]; });
+        if (!pool.length) return null;
+        return pool.slice().sort(function (a, b) {
+          return b.files - a.files || a.name.localeCompare(b.name);
+        })[0];
+      }
+
+      function findDir(topLevel, names) {
+        var wanted = {};
+        names.forEach(function (name) { wanted[name.toLowerCase()] = 1; });
+        var hits = topLevel.filter(function (item) { return item.isDir && wanted[item.name.toLowerCase()]; });
+        if (!hits.length) return null;
+        hits.sort(function (a, b) { return b.files - a.files || a.name.localeCompare(b.name); });
+        return hits[0];
+      }
+
+      function renderQuiz(model) {
+        var questions = buildQuiz(model);
+        var panel = section("Quiz", "Check the facts", "Heuristic, not AI-generated");
+        panel.appendChild(el("p", { class: "note", text: "Fixed rules wrote these questions from the facts above. Answers are checked in the page. A model does not write them." }));
+        if (!questions.length) {
+          panel.appendChild(el("p", { class: "desc", text: "Not enough public facts were returned to build a quiz." }));
+          return panel;
+        }
+        var correctCount = 0;
+        var answered = 0;
+        var score = el("p", { class: "score", text: "Score: 0 of " + questions.length + " correct" });
+        score.setAttribute("aria-live", "polite");
+        panel.appendChild(score);
+        questions.forEach(function (question, index) {
+          var card = el("article", { class: "qcard" });
+          card.appendChild(el("p", { class: "q", text: (index + 1) + ". " + question.prompt }));
+          var choices = el("div", { class: "choices" });
+          var feedback = el("p", { class: "feedback", role: "status" });
+          question.options.forEach(function (optionText) {
+            var btn = el("button", { type: "button", text: optionText });
+            btn.addEventListener("click", function () {
+              if (card.getAttribute("data-locked") === "yes") return;
+              card.setAttribute("data-locked", "yes");
+              var correct = optionText === question.answer;
+              choices.querySelectorAll("button").forEach(function (choice) {
+                choice.disabled = true;
+                if (choice.textContent === question.answer) choice.classList.add("right");
+                else if (choice === btn) choice.classList.add("wrong");
+              });
+              answered += 1;
+              if (correct) correctCount += 1;
+              feedback.textContent = correct ? "Correct." : "Not quite. The answer is " + question.answer + ".";
+              feedback.classList.add(correct ? "good" : "bad");
+              score.textContent = "Score: " + correctCount + " of " + questions.length + " correct";
+            });
+            choices.appendChild(btn);
+          });
+          card.appendChild(choices);
+          card.appendChild(feedback);
+          panel.appendChild(card);
+        });
+        return panel;
+      }
+
+      function buildQuiz(model) {
+        var questions = [];
+        if (model.languagesError) {
+          /* Skip the language question when the breakdown did not load. */
+        } else if (model.primaryLanguage) {
+          var present = {};
+          model.languages.forEach(function (lang) { present[lang.name.toLowerCase()] = 1; });
+          var languagePool = ["JavaScript", "TypeScript", "Python", "Go", "Rust", "Java", "Ruby", "C", "C++", "HTML", "CSS", "Shell", "Swift", "Kotlin", "PHP", "Dart"];
+          questions.push(makeQuestion(
+            "Which language makes up the largest share of this repository?",
+            model.primaryLanguage.name,
+            languagePool.filter(function (name) { return !present[name.toLowerCase()]; })
+          ));
+        } else {
+          questions.push(makeQuestion(
+            "What does the GitHub language breakdown show?",
+            "No language breakdown",
+            ["JavaScript", "Python", "Go", "Rust"]
+          ));
+        }
+
+        if (model.defaultBranch) {
+          questions.push(makeQuestion(
+            "What is the default branch?",
+            model.defaultBranch,
+            ["main", "master", "develop", "trunk", "gh-pages"]
+          ));
+        }
+
+        var entryQuestion = topLevelQuestion(model);
+        if (entryQuestion) questions.push(entryQuestion);
+
+        questions.push(makeQuestion(
+          "Which license does GitHub report?",
+          model.licenseLabel,
+          ["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause", "No license reported", "MPL-2.0", "LGPL-3.0", "Unlicense"]
+        ));
+
+        if (questions.length < 4 && model.stars != null) {
+          questions.push(makeQuestion(
+            "Which range matches the star count GitHub reports?",
+            starBucket(model.stars),
+            ["Under 100", "100–999", "1,000–9,999", "10,000–99,999", "100,000 or more"]
+          ));
+        }
+        if (questions.length < 4) {
+          questions.push(makeQuestion(
+            "Is this repository a fork?",
+            model.isFork ? "Yes" : "No",
+            ["Yes", "No"]
+          ));
+        }
+
+        return questions.filter(Boolean).slice(0, 4).map(function (question) {
+          question.options = shuffle(question.options, hashString(model.fullName + "|" + question.prompt));
+          return question;
+        });
+      }
+
+      function topLevelQuestion(model) {
+        if (model.treeError || !model.topLevel.length) return null;
+        var dirs = model.topLevel.filter(function (item) { return item.isDir; });
+        var files = model.topLevel.filter(function (item) { return !item.isDir; });
+        var pool = dirs.length ? dirs : files;
+        var correct = pool.slice().sort(function (a, b) {
+          return b.files - a.files || a.name.localeCompare(b.name);
+        })[0];
+        var taken = {};
+        model.topLevel.forEach(function (item) { taken[item.name.toLowerCase()] = 1; });
+        var distractorPool = dirs.length
+          ? ["src", "lib", "app", "packages", "docs", "test", "tests", "scripts", "examples", "internal", "cmd", "crates", "plugins", "core", "web", "server", "client", "bin", "tools", "spec", "components", "pages", "assets", "config", "benchmarks", "fixtures", "vendor", "cli", "api"]
+          : ["README.md", "CONTRIBUTING.md", "LICENSE", "Makefile", "package.json", "setup.py", "Cargo.toml", "go.mod", "pyproject.toml", "Dockerfile", "composer.json", "Gemfile", "build.gradle"];
+        var distractors = distractorPool.filter(function (name) { return !taken[name.toLowerCase()]; });
+        var n = 1;
+        while (distractors.length < 3 && n < 8) {
+          var synthetic = "not-present-" + n;
+          n += 1;
+          if (!taken[synthetic]) distractors.push(synthetic);
+        }
+        return makeQuestion(
+          dirs.length
+            ? "Which of these is a top-level directory in this repository?"
+            : "Which of these files is at the repository root?",
+          correct.name,
+          distractors
+        );
+      }
+
+      function makeQuestion(prompt, answer, distractors) {
+        var options = [];
+        var seen = {};
+        function add(value) {
+          var text = String(value);
+          var key = text.toLowerCase();
+          if (seen[key]) return;
+          seen[key] = 1;
+          options.push(text);
+        }
+        add(answer);
+        distractors.forEach(function (item) {
+          if (options.length >= 4) return;
+          add(item);
+        });
+        if (options.length < 2) return null;
+        return { prompt: prompt, answer: String(answer), options: options };
+      }
+
+      function starBucket(n) {
+        if (n < 100) return "Under 100";
+        if (n < 1000) return "100–999";
+        if (n < 10000) return "1,000–9,999";
+        if (n < 100000) return "10,000–99,999";
+        return "100,000 or more";
+      }
+
+      function renderPrompt(model) {
+        var panel = section("Grok", "Explain this repository", "Prompt export only");
+        var note = el("p", { class: "note", text: "Copies a prompt you can paste into Grok. This page does not call Grok and does not need an API key." });
+        panel.appendChild(note);
+        var promptText = buildPrompt(model);
+        var row = el("div", { class: "prompt-row" });
+        var copyBtn = el("button", { class: "primary", type: "button", text: "Copy Grok prompt" });
+        row.appendChild(copyBtn);
+        panel.appendChild(row);
+        var details = el("details");
+        details.appendChild(el("summary", { text: "Preview prompt" }));
+        var pre = el("pre", { class: "prompt", text: promptText });
+        details.appendChild(pre);
+        panel.appendChild(details);
+        copyBtn.addEventListener("click", function () {
+          copyText(promptText).then(function (copied) {
+            if (copied) {
+              copyBtn.textContent = "Copied";
+              window.setTimeout(function () { copyBtn.textContent = "Copy Grok prompt"; }, 2000);
+              return;
+            }
+            details.open = true;
+            note.textContent = "Clipboard access was blocked. Select the prompt below and copy it yourself. Nothing was sent to Grok.";
+            selectContents(pre);
+          });
+        });
+        return panel;
+      }
+
+      function buildPrompt(model) {
+        var lines = [];
+        lines.push("You are helping a new contributor understand a public GitHub repository.");
+        lines.push("");
+        lines.push("Repository: " + model.fullName);
+        if (model.htmlUrl) lines.push("URL: " + model.htmlUrl);
+        lines.push("Description: " + (model.description ? cleanSpace(model.description) : "(none reported)"));
+        lines.push("Default branch: " + (model.defaultBranch || "(unknown)"));
+        lines.push("License: " + model.licenseLabel);
+        lines.push("Stars: " + formatCount(model.stars));
+        lines.push("Forks: " + formatCount(model.forks));
+        lines.push("Open issues + pull requests: " + formatCount(model.openIssues));
+        lines.push("Archived: " + (model.archived ? "yes" : "no"));
+        lines.push("Fork: " + (model.isFork ? "yes" + (model.parentName ? ", of " + model.parentName : "") : "no"));
+        if (model.languagesError) lines.push("Languages: unavailable (" + model.languagesError + ")");
+        else if (model.languages.length) {
+          lines.push("Languages by bytes: " + model.languages.slice(0, 12).map(function (lang) {
+            return lang.name + " " + formatPercent(lang.percent);
+          }).join(", "));
+        } else lines.push("Languages: GitHub reported no language breakdown.");
+        lines.push("");
+        if (model.treeError) lines.push("File tree: unavailable (" + model.treeError + ")");
+        else {
+          lines.push("Top-level layout, grouped by filename rules" + (model.treeTruncated ? " (GitHub truncated the tree)" : "") + ":");
+          var shownEntries = 0;
+          groupedMap(model.topLevel).forEach(function (group) {
+            if (shownEntries >= 30) return;
+            lines.push(group.label + ":");
+            group.items.forEach(function (item) {
+              if (shownEntries >= 30) return;
+              shownEntries += 1;
+              if (item.isDir) lines.push("- " + item.name + "/ — " + item.role + " — " + nf.format(item.files) + " files");
+              else lines.push("- " + item.name + " — " + item.role);
+            });
+          });
+          if (model.topLevel.length > shownEntries) lines.push("- … " + (model.topLevel.length - shownEntries) + " more top-level entries");
+          lines.push("Tree totals: " + nf.format(model.fileCount) + " files, " + nf.format(model.dirCount) + " directories.");
+        }
+        lines.push("");
+        lines.push("Please explain:");
+        lines.push("1. What this project is for, in plain language.");
+        lines.push("2. How the top-level directories fit together.");
+        lines.push("3. A sensible reading order for a first-time contributor.");
+        lines.push("4. One small, safe first task a newcomer could attempt.");
+        lines.push("");
+        lines.push("The facts above were fetched from the public GitHub API by Repo2Quest. Say when you are unsure, and do not invent files that are not listed.");
+        return lines.join("\n");
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          return navigator.clipboard.writeText(text).then(function () { return true; }, function () {
+            return legacyCopy(text);
+          });
+        }
+        return Promise.resolve(legacyCopy(text));
+      }
+
+      function legacyCopy(text) {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.top = "0";
+        area.style.left = "0";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.focus();
+        area.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); }
+        catch (e) { ok = false; }
+        area.remove();
+        return ok;
+      }
+
+      function selectContents(node) {
+        var range = document.createRange();
+        range.selectNodeContents(node);
+        var selection = window.getSelection();
+        if (!selection) return;
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+
+      function section(kicker, title, badge) {
+        var panel = el("section", { class: "panel" });
+        panel.appendChild(el("p", { class: "kicker", text: kicker }));
+        var head = el("div", { class: "section-head" });
+        head.appendChild(el("h2", { text: title }));
+        if (badge) head.appendChild(el("p", { class: "badge", text: badge }));
+        panel.appendChild(head);
+        return panel;
+      }
+
+      function stat(label, value) {
+        var node = el("div", { class: "stat" });
+        node.appendChild(el("span", { text: label }));
+        node.appendChild(el("strong", { text: value }));
+        return node;
+      }
+
+      function externalLink(href, text) {
+        var link = el("a", { href: href, text: text });
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        return link;
+      }
+
+      function el(tag, props) {
+        var node = document.createElement(tag);
+        if (!props) return node;
+        Object.keys(props).forEach(function (key) {
+          var value = props[key];
+          if (value == null || value === false) return;
+          if (key === "text") node.textContent = String(value);
+          else if (key === "class") node.className = String(value);
+          else node.setAttribute(key, value === true ? "" : String(value));
+        });
+        return node;
+      }
+
+      function formatCount(n) {
+        return n == null ? "Unknown" : nf.format(n);
+      }
+
+      function formatPercent(p) {
+        if (p > 0 && p < 0.1) return "<0.1%";
+        return p.toFixed(1) + "%";
+      }
+
+      function formatBytes(n) {
+        var units = ["B", "KB", "MB", "GB"];
+        var value = n;
+        var index = 0;
+        while (value >= 1024 && index < units.length - 1) {
+          value /= 1024;
+          index += 1;
+        }
+        var digits = index === 0 || value >= 10 ? 0 : 1;
+        return value.toFixed(digits) + " " + units[index];
+      }
+
+      function formatDate(iso) {
+        if (!iso) return "Unknown";
+        var date = new Date(iso);
+        if (Number.isNaN(date.getTime())) return "Unknown";
+        var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        return months[date.getUTCMonth()] + " " + date.getUTCDate() + ", " + date.getUTCFullYear() + " UTC";
+      }
+
+      function clip(text, max) {
+        var clean = cleanSpace(text);
+        if (clean.length <= max) return clean;
+        return clean.slice(0, max - 1).trim() + "…";
+      }
+
+      function cleanSpace(text) {
+        return String(text).replace(/\s+/g, " ").trim();
+      }
+
+      function hashString(text) {
+        var h = 2166136261;
+        for (var i = 0; i < text.length; i += 1) {
+          h ^= text.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+
+      function shuffle(items, seed) {
+        var arr = items.slice();
+        var a = seed >>> 0;
+        function rand() {
+          a = (a + 0x6d2b79f5) | 0;
+          var t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        }
+        for (var i = arr.length - 1; i > 0; i -= 1) {
+          var j = Math.floor(rand() * (i + 1));
+          var tmp = arr[i];
+          arr[i] = arr[j];
+          arr[j] = tmp;
+        }
+        return arr;
+      }
+    })();
+  </script>
+</body>
+</html>
