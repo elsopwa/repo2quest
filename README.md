@@ -2,7 +2,7 @@
 
 **Pitch:** Turn a public GitHub repository into a contributor quest.
 
-把一个公开的 GitHub 仓库变成一份贡献者任务：仓库摘要、顶层结构、阅读顺序、小测验，以及一段可以贴进 Grok 的说明提示。
+把一个公开的 GitHub 仓库变成一份贡献者任务：仓库摘要、顶层结构、阅读顺序、小测验，以及一段可以贴进 Grok 的说明提示。也可以在页面里用自己的 key 直接问 Grok。
 
 单文件静态页，没有构建步骤，也没有自己的服务器。
 
@@ -14,7 +14,7 @@
 - 按常见目录名分组的顶层地图
 - 一份有顺序的阅读任务
 - 最多四道、当场判分的小测验
-- **Copy Grok prompt**：把带仓库上下文的提示复制到剪贴板
+- **Copy Grok prompt**：把带仓库上下文的提示复制到剪贴板。同一节可以粘贴自己的 xAI API key，按 **Ask Grok** 把这段上下文发到 `https://api.x.ai/v1/chat/completions`（默认模型 `grok-4.7`，可改）。回复用来解释关键文件；答案能对上已拉取的事实时，再追加几道题。没有 key 时不发请求。
 
 页面上有三个示例：`facebook/react`、`expressjs/express`、`twbs/bootstrap`。点下去会请求真实数据。
 
@@ -50,18 +50,16 @@ python3 -m http.server 8080
 - **未登录限额。** 每次任务最多 3 次 API 调用（仓库、语言、递归文件树）。未登录大约每 IP 每小时 60 次。摘要里能读到剩余次数时会写出来。触发限额是错误，不会改用缓存结果。
 - **不编数据。** 网络失败、404 或超时，任务区保持空白。语言或文件树中途失败时，对应小节写明失败原因。
 - **阅读任务和小测验是规则写的，不是 AI 生成。** 依据是文件名、一份固定的常见目录名表，以及 API 字段。页面上标着 “Heuristic, not AI-generated”。
-- **Grok 只导出提示。** “Copy Grok prompt” 只复制文字。不调用 Grok，不需要、不保存、也不发送 API key。该节标着 “Prompt export only”。
+- **Grok 是可选的。** 不填 key 时，“Copy Grok prompt” 只复制文字，阅读任务和小测验仍是启发式。“Ask Grok” 才把仓库摘要发到 `api.x.ai`。密钥只留在这个标签页的 `sessionStorage`，有 **Clear key**。不进 `localStorage`、地址栏或仓库。请求可以取消，60 秒后超时。取消、换一份仓库或清掉密钥之后，晚到的回复不会显示。调用失败会写明原因，启发式任务保留。页面只在调用成功并采用回复时才说 Grok 回答了。
 - **地图是文件名分组，不是识别出来的架构。** “Library code”“Entry point” 来自固定名单。对不上的目录标成 “Top-level directory”，放在 “Other directories”。GitHub 截断文件树时会标明。目录下的名字是例子，不是完整列表。
 - **Open issues 含 pull request**，因为用的是 GitHub 的 `open_issues_count`。
 
 ## 还没做
 
-- 没有 Grok API，也没有自带密钥（BYOK）
-- 不读私有仓库，没有 token，没有后端
+- 不读私有仓库，没有 GitHub token，没有后端
 - 没有带符号引用的代码导览，也没有 bug-hunt
 
 ## 接下来
 
-1. 可选的自带密钥：密钥只留在浏览器里，不写入仓库。用来解释关键文件，并出与这个仓库有关的题。
-2. 带文件引用的阅读导览。
-3. 一个很小的首次贡献模式：指出一处适合新人的改动。
+1. 带文件引用的阅读导览。
+2. 一个很小的首次贡献模式：指出一处适合新人的改动。

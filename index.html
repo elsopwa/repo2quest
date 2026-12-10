@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Turn a public GitHub repository into a contributor reading quest. Heuristic missions and quiz from the GitHub API. Grok prompt export only.">
+  <meta name="description" content="Turn a public GitHub repository into a contributor reading quest. Heuristic missions and quiz from the GitHub API. Optional xAI key to ask Grok.">
   <title>Repo2Quest</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23146c43'/%3E%3Cpath d='M3.5 8.2h9M8 3.8v8.4' stroke='white' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <style>
@@ -80,7 +80,8 @@
       align-items: stretch;
     }
 
-    input[type="text"] {
+    input[type="text"],
+    input[type="password"] {
       flex: 1 1 auto;
       min-width: 0;
       width: 100%;
@@ -124,6 +125,20 @@
     }
 
     .primary:disabled { opacity: 0.6; }
+
+    .ghost {
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1px solid #c9cfc8;
+      border-radius: 10px;
+      background: #fff;
+      color: var(--ink);
+      font-weight: 650;
+    }
+
+    .ghost:hover:enabled { border-color: var(--accent); color: var(--accent-dark); }
+
+    .ghost:disabled { opacity: 0.6; }
 
     .examples-label {
       margin: 14px 0 8px;
@@ -467,6 +482,25 @@
       font: 0.85rem/1.45 ui-monospace, "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
     }
 
+    .keygrid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(8.5rem, 12rem);
+      gap: 8px 12px;
+      margin-top: 12px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 12px;
+    }
+
+    .note.bad { color: var(--bad); font-weight: 650; }
+
+    #grok-status:empty { display: none; }
+
     h1, h2, p, a, li, .arch-name, .samples, .desc, .prompt, .error, .callout {
       overflow-wrap: anywhere;
     }
@@ -483,7 +517,8 @@
     @media (max-width: 640px) {
       .wrap { padding-top: 20px; }
       .search { flex-direction: column; }
-      .primary, .examples button { width: 100%; }
+      .keygrid { grid-template-columns: 1fr; }
+      .primary, .examples button, .ghost { width: 100%; }
       .arch-row { flex-direction: column; gap: 2px; }
       .arch-meta { flex-basis: auto; }
     }
@@ -519,7 +554,7 @@
           <button type="button" data-example="expressjs/express" aria-pressed="false">expressjs/express</button>
           <button type="button" data-example="twbs/bootstrap" aria-pressed="false">twbs/bootstrap</button>
         </div>
-        <p class="fineprint" id="repo-help">Public repositories only. Each quest sends up to three unauthenticated requests to the GitHub API, which allows about 60 per hour per IP. Missions and the quiz are heuristics, not AI-generated. Copying a Grok prompt does not call Grok.</p>
+        <p class="fineprint" id="repo-help">Public repositories only. Each quest sends up to three unauthenticated requests to the GitHub API, which allows about 60 per hour per IP. Missions and the quiz are heuristics, not AI-generated. Copying a Grok prompt does not call Grok. Ask Grok is optional and uses a key you paste.</p>
       </form>
       <p id="status" class="status" role="status"></p>
       <div id="empty" class="panel stage">
@@ -545,7 +580,7 @@
       <div id="results" class="results" hidden></div>
     </main>
     <footer>
-      <p>Missions and the quiz are rule-based heuristics run in your browser. A model does not write them. The Grok button only copies a prompt; no API key is used and nothing is sent to Grok.</p>
+      <p>Missions and the quiz are rule-based heuristics run in your browser. A model does not write them. Copy Grok prompt only copies text. Ask Grok sends the summary on this page to api.x.ai only when you paste your own key and press the button. If that call fails, the heuristic quest stays.</p>
     </footer>
   </div>
   <noscript>
@@ -800,6 +835,48 @@
       var resultsEl = document.getElementById("results");
       var exampleButtons = Array.prototype.slice.call(document.querySelectorAll("[data-example]"));
       var submitButton = form.querySelector("button[type='submit']");
+      var questGeneration = 0;
+      var grokFlight = null;
+      var memoryKey = "";
+      var memoryModel = "";
+      var KEY_STORAGE = "repo2quest.xaiKey";
+      var MODEL_STORAGE = "repo2quest.xaiModel";
+      var DEFAULT_GROK_MODEL = "grok-4.7";
+      var XAI_URL = "https://api.x.ai/v1/chat/completions";
+      var GROK_TIMEOUT_MS = 60000;
+      var GROK_SYSTEM = "You help a new contributor understand one public GitHub repository. The user message is the only source of facts. Do not invent files, directories, commands, counts, licenses, or behavior. If something was not provided, say it was not in the fetched facts. Keep the explanation under 180 words.";
+      var GROK_SCHEMA = {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          explanation: { type: "string" },
+          key_files: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                path: { type: "string" },
+                why: { type: "string" }
+              },
+              required: ["path", "why"]
+            }
+          },
+          questions: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                prompt: { type: "string" },
+                answer: { type: "string" }
+              },
+              required: ["prompt", "answer"]
+            }
+          }
+        },
+        required: ["explanation", "key_files", "questions"]
+      };
 
       form.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -816,6 +893,7 @@
       input.addEventListener("input", syncExamples);
 
       function start(raw) {
+        invalidateGrok();
         var parsed = parseRepoInput(raw);
         hideError();
         if (parsed.error) {
@@ -1227,6 +1305,7 @@
       function render(model) {
         resultsEl.textContent = "";
         resultsEl.hidden = false;
+        resultsEl.dataset.quest = String(questGeneration);
         resultsEl.appendChild(renderSummary(model));
         resultsEl.appendChild(renderLanguages(model));
         resultsEl.appendChild(renderArchitecture(model));
@@ -1769,20 +1848,461 @@
         return "100,000 or more";
       }
 
+      function invalidateGrok() {
+        questGeneration += 1;
+        dropGrokFlight();
+      }
+
+      function dropGrokFlight() {
+        var flight = grokFlight;
+        if (!flight) return;
+        flight.reason = "dropped";
+        grokFlight = null;
+        clearTimeout(flight.timer);
+        try { flight.controller.abort(); }
+        catch (abortErr) { /* already aborted */ }
+      }
+
+      function storedKey() {
+        try {
+          var value = sessionStorage.getItem(KEY_STORAGE);
+          if (value == null) return "";
+          return String(value).replace(/^\s+|\s+$/g, "");
+        } catch (err) {
+          return memoryKey;
+        }
+      }
+
+      function storedModel() {
+        try {
+          var value = sessionStorage.getItem(MODEL_STORAGE);
+          if (typeof value === "string" && value.replace(/^\s+|\s+$/g, "")) {
+            return value.replace(/^\s+|\s+$/g, "").slice(0, 80);
+          }
+        } catch (err) { /* use the in-memory model */ }
+        return memoryModel || DEFAULT_GROK_MODEL;
+      }
+
+      function persistGrokSession(key, modelName) {
+        memoryKey = key;
+        memoryModel = modelName;
+        try {
+          if (key) sessionStorage.setItem(KEY_STORAGE, key);
+          else sessionStorage.removeItem(KEY_STORAGE);
+          sessionStorage.setItem(MODEL_STORAGE, modelName);
+        } catch (err) { /* the field still holds the key on this page */ }
+      }
+
+      function readModelFrom(input) {
+        var name = input ? String(input.value || "").replace(/^\s+|\s+$/g, "") : "";
+        if (!name) name = DEFAULT_GROK_MODEL;
+        return name.slice(0, 80);
+      }
+
+      function ignoreEnter(event) {
+        if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+      }
+
+      function syncGrokButtons() {
+        var ask = document.getElementById("ask-grok");
+        var cancel = document.getElementById("cancel-grok");
+        var keyInput = document.getElementById("xai-key");
+        if (!ask || !cancel) return;
+        var busy = !!grokFlight;
+        var key = keyInput ? keyInput.value.replace(/^\s+|\s+$/g, "") : storedKey();
+        ask.disabled = busy || !key;
+        ask.textContent = busy ? "Asking Grok…" : "Ask Grok";
+        cancel.hidden = !busy;
+        var panel = document.getElementById("grok-panel");
+        if (panel) panel.setAttribute("aria-busy", busy ? "true" : "false");
+      }
+
+      function setGrokStatus(text, isError) {
+        var status = document.getElementById("grok-status");
+        if (!status || resultsEl.hidden) return;
+        status.textContent = text;
+        status.className = isError ? "note bad" : "note";
+        status.setAttribute("role", isError ? "alert" : "status");
+      }
+
+      function clearGrokAnswer() {
+        var box = document.getElementById("grok-answer");
+        if (!box) return;
+        box.hidden = true;
+        box.textContent = "";
+      }
+
+      function clearStoredKey() {
+        var input = document.getElementById("xai-key");
+        if (input) input.value = "";
+        memoryKey = "";
+        try { sessionStorage.removeItem(KEY_STORAGE); }
+        catch (err) { /* already gone */ }
+        var stopped = !!grokFlight;
+        if (stopped) {
+          dropGrokFlight();
+          clearGrokAnswer();
+        }
+        setGrokStatus(stopped
+          ? "Key cleared. The request was stopped. No Grok answer was added. If xAI already accepted the request, it may still bill this key."
+          : "Key cleared from this tab.", false);
+        syncGrokButtons();
+      }
+
+      function grokStillCurrent(flight) {
+        if (!flight || flight.reason) return false;
+        if (grokFlight !== flight) return false;
+        if (flight.questId !== questGeneration) return false;
+        if (!storedKey()) return false;
+        if (resultsEl.hidden) return false;
+        if (resultsEl.dataset.quest !== String(flight.questId)) return false;
+        return !!document.getElementById("grok-answer");
+      }
+
+      function publicError(message, key) {
+        var text = String(message || "Grok did not answer.");
+        if (key) text = text.split(key).join("[key]");
+        return clip(text, 280);
+      }
+
+      function messageText(message) {
+        if (!message) return "";
+        var content = message.content;
+        if (typeof content === "string") return content;
+        if (content && typeof content === "object" && !Array.isArray(content)) return JSON.stringify(content);
+        if (!Array.isArray(content)) return "";
+        return content.map(function (part) {
+          if (typeof part === "string") return part;
+          if (part && typeof part.text === "string") return part.text;
+          return "";
+        }).join("");
+      }
+
+      function apiMessage(payload, status) {
+        if (!payload) return "Grok returned HTTP " + status + ".";
+        var err = payload.error;
+        if (typeof err === "string" && err) return err;
+        if (err && typeof err.message === "string" && err.message) return err.message;
+        if (typeof payload.message === "string" && payload.message) return payload.message;
+        return "Grok returned HTTP " + status + ".";
+      }
+
+      function canonicalPath(raw, model) {
+        var text = cleanSpace(String(raw || "")).replace(/^\.\//, "").replace(/\\/g, "/").replace(/\/+$/g, "");
+        if (!text || text.indexOf("..") !== -1 || text.indexOf("/") !== -1) return "";
+        var found = "";
+        model.topLevel.some(function (item) {
+          if (item.name.toLowerCase() === text.toLowerCase()) {
+            found = item.name + (item.isDir ? "/" : "");
+            return true;
+          }
+          return false;
+        });
+        return found;
+      }
+
+      function factsBlob(model, promptText) {
+        var parts = [promptText];
+        model.topLevel.forEach(function (item) { parts.push(item.name); });
+        return cleanSpace(parts.join("\n")).toLowerCase();
+      }
+
+      function groundedAnswer(answer, blob) {
+        var needle = cleanSpace(answer).toLowerCase().replace(/[.。]+$/g, "");
+        if (needle.length < 2 || needle.length > 160) return false;
+        if (needle.length <= 3) {
+          var escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          return new RegExp("(^|[^a-z0-9])" + escaped + "([^a-z0-9]|$)").test(blob);
+        }
+        return blob.indexOf(needle) !== -1;
+      }
+
+      function explanationBlocks(text) {
+        var blocks = [];
+        String(text || "").split(/\n+/).forEach(function (line) {
+          var clean = cleanSpace(line);
+          if (clean) blocks.push(clean);
+        });
+        var budget = 1500;
+        var kept = [];
+        blocks.some(function (block) {
+          if (budget <= 0) return true;
+          if (block.length <= budget) {
+            kept.push(block);
+            budget -= block.length;
+            return false;
+          }
+          kept.push(clip(block, budget));
+          budget = 0;
+          return true;
+        });
+        return kept;
+      }
+
+      function parseGrokReading(text, model, facts) {
+        var raw = String(text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+        if (!raw) return { error: "Grok returned an empty reply." };
+        var data;
+        try { data = JSON.parse(raw); }
+        catch (err) { return { error: "Grok did not return JSON this page could use." }; }
+        if (!data || typeof data !== "object") return { error: "Grok did not return JSON this page could use." };
+        var blocks = explanationBlocks(typeof data.explanation === "string" ? data.explanation : "");
+        var keyFiles = [];
+        var seenPath = {};
+        var files = Array.isArray(data.key_files) ? data.key_files : [];
+        files.forEach(function (item) {
+          if (keyFiles.length >= 6 || !item || typeof item !== "object") return;
+          var path = canonicalPath(item.path, model);
+          var why = typeof item.why === "string" ? cleanSpace(item.why) : "";
+          if (!path || !why || seenPath[path.toLowerCase()]) return;
+          seenPath[path.toLowerCase()] = 1;
+          keyFiles.push({ path: path, why: clip(why, 240) });
+        });
+        var questions = [];
+        var seenQ = {};
+        var rows = Array.isArray(data.questions) ? data.questions : [];
+        rows.forEach(function (item) {
+          if (questions.length >= 3 || !item || typeof item !== "object") return;
+          var prompt = typeof item.prompt === "string" ? cleanSpace(item.prompt) : "";
+          var answer = typeof item.answer === "string" ? cleanSpace(item.answer).replace(/[.。]+$/g, "") : "";
+          if (prompt.length < 8 || !groundedAnswer(answer, facts)) return;
+          var qKey = prompt.toLowerCase();
+          if (seenQ[qKey]) return;
+          seenQ[qKey] = 1;
+          questions.push({ prompt: clip(prompt, 240), answer: answer });
+        });
+        if (!blocks.length && !keyFiles.length && !questions.length) {
+          return { error: "The model reply was not shown, because it was not grounded in the fetched facts." };
+        }
+        return { blocks: blocks, keyFiles: keyFiles, questions: questions };
+      }
+
+      function showGrokReading(reading, modelName) {
+        var box = document.getElementById("grok-answer");
+        if (!box) return;
+        box.textContent = "";
+        box.hidden = false;
+        setGrokStatus("Grok replied with " + modelName + ". This reading uses the repository facts already on this page. The missions and quiz above are still the heuristic ones.", false);
+        reading.blocks.forEach(function (para) {
+          box.appendChild(el("p", { class: "desc", text: para }));
+        });
+        if (reading.keyFiles.length) {
+          box.appendChild(el("h3", { class: "group-label", text: "Key files" }));
+          box.appendChild(el("p", { class: "note", text: "Paths are limited to top-level names fetched for this quest." }));
+          reading.keyFiles.forEach(function (file) {
+            var line = el("p", { class: "desc" });
+            line.appendChild(el("code", { text: file.path }));
+            line.appendChild(document.createTextNode(" — " + file.why));
+            box.appendChild(line);
+          });
+        }
+        if (reading.questions.length) {
+          box.appendChild(el("h3", { class: "group-label", text: "Questions" }));
+          box.appendChild(el("p", { class: "note", text: "Each answer is a phrase from the facts already fetched for this repository." }));
+          reading.questions.forEach(function (question, index) {
+            var card = el("article", { class: "qcard" });
+            card.appendChild(el("p", { class: "q", text: (index + 1) + ". " + question.prompt }));
+            var reveal = el("button", { class: "ghost", type: "button", text: "Show answer" });
+            var feedback = el("p", { class: "feedback good", role: "status" });
+            reveal.addEventListener("click", function () {
+              feedback.textContent = question.answer;
+              reveal.disabled = true;
+              reveal.textContent = "Answer";
+            });
+            card.appendChild(reveal);
+            card.appendChild(feedback);
+            box.appendChild(card);
+          });
+        }
+      }
+
+      function askGrok(repoModel, promptText, key, modelName) {
+        if (grokFlight) return;
+        var flight = {
+          questId: questGeneration,
+          repoModel: repoModel,
+          facts: factsBlob(repoModel, promptText),
+          key: key,
+          modelName: modelName,
+          reason: "",
+          controller: new AbortController()
+        };
+        flight.timer = setTimeout(function () {
+          if (grokFlight !== flight) return;
+          flight.reason = "timeout";
+          grokFlight = null;
+          try { flight.controller.abort(); }
+          catch (abortErr) { /* already aborted */ }
+          if (!resultsEl.hidden && resultsEl.dataset.quest === String(flight.questId)) {
+            clearGrokAnswer();
+            setGrokStatus("Grok took too long to answer (" + (GROK_TIMEOUT_MS / 1000) + " seconds). The heuristic quest is unchanged. If xAI already accepted the request, it may still bill this key.", true);
+          }
+          syncGrokButtons();
+        }, GROK_TIMEOUT_MS);
+        grokFlight = flight;
+        clearGrokAnswer();
+        setGrokStatus("Asking " + modelName + " for a reading of this repository. Cancel request stops the wait. The heuristic quest stays either way.", false);
+        syncGrokButtons();
+        var body = {
+          model: modelName,
+          stream: false,
+          max_completion_tokens: 800,
+          messages: [
+            { role: "system", content: GROK_SYSTEM },
+            {
+              role: "user",
+              content: promptText + "\n\nFill the JSON fields from those facts only. explanation: plain language about the key files and how the top level fits. key_files: up to 6 objects with path and why; path must be one of the top-level names listed above. questions: up to 3 objects with prompt and answer; answer must be a short phrase copied from the facts above, not a paraphrase."
+            }
+          ],
+          response_format: {
+            type: "json_schema",
+            json_schema: { name: "repo_reading", strict: true, schema: GROK_SCHEMA }
+          }
+        };
+        fetch(XAI_URL, {
+          method: "POST",
+          signal: flight.controller.signal,
+          credentials: "omit",
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+          headers: {
+            "Authorization": "Bearer " + key,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(body)
+        }).then(function (response) {
+          return response.text().then(function (text) {
+            var payload = null;
+            if (text) {
+              try { payload = JSON.parse(text); }
+              catch (parseErr) { payload = null; }
+            }
+            if (!response.ok) throw new Error(apiMessage(payload, response.status));
+            var choice = payload && payload.choices && payload.choices[0] && payload.choices[0].message;
+            var reply = messageText(choice);
+            if (!reply) throw new Error("Grok returned no reply.");
+            return reply;
+          });
+        }).then(function (reply) {
+          clearTimeout(flight.timer);
+          var reading = parseGrokReading(reply, flight.repoModel, flight.facts);
+          if (!grokStillCurrent(flight)) return;
+          if (reading.error) {
+            setGrokStatus(reading.error + " The heuristic quest is unchanged.", true);
+            return;
+          }
+          showGrokReading(reading, flight.modelName);
+        }).catch(function (err) {
+          if (grokFlight !== flight || flight.reason) return;
+          if (flight.questId !== questGeneration || resultsEl.hidden || resultsEl.dataset.quest !== String(flight.questId) || !storedKey()) return;
+          if (err && err.name === "AbortError") return;
+          var message = err && err.name === "TypeError"
+            ? "The browser could not reach api.x.ai. The heuristic quest is unchanged."
+            : publicError(err && err.message, flight.key) + " The heuristic quest is unchanged.";
+          clearGrokAnswer();
+          setGrokStatus(message, true);
+        }).then(function () {
+          clearTimeout(flight.timer);
+          if (grokFlight === flight) grokFlight = null;
+          if (!grokFlight) syncGrokButtons();
+        });
+      }
+
       function renderPrompt(model) {
-        var panel = section("Grok", "Explain this repository", "Prompt export only");
-        var note = el("p", { class: "note", text: "Copies a prompt you can paste into Grok. This page does not call Grok and does not need an API key." });
-        panel.appendChild(note);
+        var panel = section("Grok", "Explain this repository", "Optional key");
+        panel.id = "grok-panel";
+        panel.appendChild(el("p", { class: "note", text: "Copy a prompt, or press Ask Grok to send this repository’s summary from the page. Without a key, Ask Grok stays off and nothing is sent." }));
         var promptText = buildPrompt(model);
-        var row = el("div", { class: "prompt-row" });
+        var grid = el("div", { class: "keygrid" });
+        var keyField = el("div", { class: "keyfield" });
+        keyField.appendChild(el("label", { for: "xai-key", text: "xAI API key" }));
+        var keyInput = el("input", {
+          id: "xai-key",
+          type: "password",
+          autocomplete: "off",
+          autocapitalize: "off",
+          autocorrect: "off",
+          spellcheck: "false",
+          enterkeyhint: "done",
+          placeholder: "Paste a key from console.x.ai",
+          "aria-describedby": "grok-key-help"
+        });
+        keyField.appendChild(keyInput);
+        var modelField = el("div", { class: "keyfield" });
+        modelField.appendChild(el("label", { for: "xai-model", text: "Model" }));
+        var modelInput = el("input", {
+          id: "xai-model",
+          type: "text",
+          autocomplete: "off",
+          spellcheck: "false",
+          enterkeyhint: "done",
+          value: DEFAULT_GROK_MODEL
+        });
+        modelField.appendChild(modelInput);
+        grid.appendChild(keyField);
+        grid.appendChild(modelField);
+        panel.appendChild(grid);
+        keyInput.value = storedKey();
+        modelInput.value = storedModel();
+        var hint = el("p", { class: "note", id: "grok-key-help" });
+        hint.appendChild(document.createTextNode("Optional. The key stays in this browser tab and is sent only to api.x.ai when you press Ask Grok. It is not saved in the address bar or this repository. Clear key removes it. Enter in the key field does not start a request. "));
+        hint.appendChild(externalLink("https://console.x.ai/", "Get a key"));
+        hint.appendChild(document.createTextNode("."));
+        panel.appendChild(hint);
+        var actions = el("div", { class: "actions" });
         var copyBtn = el("button", { class: "primary", type: "button", text: "Copy Grok prompt" });
-        row.appendChild(copyBtn);
-        panel.appendChild(row);
+        var askBtn = el("button", { id: "ask-grok", class: "primary", type: "button", text: "Ask Grok" });
+        var clearBtn = el("button", { class: "ghost", type: "button", text: "Clear key" });
+        var cancelBtn = el("button", { id: "cancel-grok", class: "ghost", type: "button", text: "Cancel request", hidden: true });
+        actions.appendChild(copyBtn);
+        actions.appendChild(askBtn);
+        actions.appendChild(clearBtn);
+        actions.appendChild(cancelBtn);
+        panel.appendChild(actions);
+        var grokStatus = el("p", { id: "grok-status", class: "note", role: "status" });
+        grokStatus.setAttribute("aria-live", "polite");
+        panel.appendChild(grokStatus);
+        var grokAnswer = el("div", { id: "grok-answer", hidden: true });
+        panel.appendChild(grokAnswer);
         var details = el("details");
         details.appendChild(el("summary", { text: "Preview prompt" }));
         var pre = el("pre", { class: "prompt", text: promptText });
         details.appendChild(pre);
         panel.appendChild(details);
+        askBtn.disabled = !keyInput.value.replace(/^\s+|\s+$/g, "");
+        keyInput.addEventListener("keydown", ignoreEnter);
+        modelInput.addEventListener("keydown", ignoreEnter);
+        keyInput.addEventListener("input", function () {
+          var key = keyInput.value.replace(/^\s+|\s+$/g, "");
+          persistGrokSession(key, readModelFrom(modelInput));
+          if (!key && grokFlight) {
+            dropGrokFlight();
+            clearGrokAnswer();
+            setGrokStatus("Key cleared. The request was stopped. No Grok answer was added. If xAI already accepted the request, it may still bill this key.", false);
+          }
+          syncGrokButtons();
+        });
+        modelInput.addEventListener("input", function () {
+          persistGrokSession(keyInput.value.replace(/^\s+|\s+$/g, ""), readModelFrom(modelInput));
+        });
+        clearBtn.addEventListener("click", clearStoredKey);
+        cancelBtn.addEventListener("click", function () {
+          if (!grokFlight) return;
+          dropGrokFlight();
+          clearGrokAnswer();
+          setGrokStatus("Request cancelled. No Grok answer was added. The heuristic quest is unchanged. If xAI already accepted the request, it may still bill this key.", false);
+          syncGrokButtons();
+        });
+        askBtn.addEventListener("click", function () {
+          if (grokFlight || askBtn.disabled) return;
+          if (resultsEl.dataset.quest !== String(questGeneration)) return;
+          var key = keyInput.value.replace(/^\s+|\s+$/g, "");
+          if (!key) return;
+          var modelName = readModelFrom(modelInput);
+          modelInput.value = modelName;
+          persistGrokSession(key, modelName);
+          askGrok(model, promptText, key, modelName);
+        });
         copyBtn.addEventListener("click", function () {
           copyText(promptText).then(function (copied) {
             if (copied) {
@@ -1791,7 +2311,9 @@
               return;
             }
             details.open = true;
-            note.textContent = "Clipboard access was blocked. Select the prompt below and copy it yourself. Nothing was sent to Grok.";
+            if (!grokFlight) {
+              setGrokStatus("Clipboard access was blocked. Select the prompt below and copy it yourself. Nothing was sent to Grok.", false);
+            }
             selectContents(pre);
           });
         });
